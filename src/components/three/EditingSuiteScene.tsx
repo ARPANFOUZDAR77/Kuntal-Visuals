@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import {
   createBrushedMetalMaps,
@@ -10,6 +9,7 @@ import {
   createKnurledRingMap,
   createRadialContactShadowTexture,
   detectSoftwareWebGl,
+  isLowEndDevice,
   isWebGlAvailable,
   clearAfterDraw,
   scheduleAfterDraw,
@@ -98,13 +98,17 @@ export function EditingSuiteScene() {
     }
 
     const isSoftwareGl = detectSoftwareWebGl();
+    const isLowEnd = isLowEndDevice();
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const useHeavyFx = !isSoftwareGl && !isLowEnd;
+    const useTransmission = useHeavyFx && !isMobile;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        antialias: useHeavyFx,
+        powerPreference: isLowEnd ? 'low-power' : 'default',
       });
     } catch {
       setFallbackActive(true);
@@ -114,8 +118,10 @@ export function EditingSuiteScene() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.setPixelRatio(
+      isLowEnd ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+    );
+    renderer.shadowMap.enabled = useHeavyFx;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x0a0a0c, 1);
 
@@ -147,17 +153,17 @@ export function EditingSuiteScene() {
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    const envTarget = pmrem.fromScene(roomEnv, isLowEnd ? 0.08 : 0.04);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
     pmrem.dispose();
 
-    const hemi = new THREE.HemisphereLight(0x8fa3bd, 0x101012, 0.95);
+    const hemi = new THREE.HemisphereLight(0x8fa3bd, 0x101012, isLowEnd ? 1.15 : 0.95);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xffe9c7, 2.9);
+    const key = new THREE.DirectionalLight(0xffe9c7, isLowEnd ? 3.2 : 2.9);
     key.position.set(5.5, 7.5, 5.5);
-    key.castShadow = !isSoftwareGl;
+    key.castShadow = useHeavyFx;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.left = -5.5;
     key.shadow.camera.right = 5.5;
@@ -173,16 +179,25 @@ export function EditingSuiteScene() {
     rim.position.set(-5.5, 3.6, -4.5);
     scene.add(rim);
 
+    let isDisposed = false;
     let topPanel: THREE.RectAreaLight | null = null;
-    if (!isSoftwareGl) {
-      RectAreaLightUniformsLib.init();
-      topPanel = new THREE.RectAreaLight(0xfff4e2, 3.8, 7.2, 1.8);
-      topPanel.position.set(0, 5.4, 1.6);
-      topPanel.lookAt(0, 1.2, 0);
-      scene.add(topPanel);
+    if (useHeavyFx) {
+      import('three/addons/lights/RectAreaLightUniformsLib.js')
+        .then(({ RectAreaLightUniformsLib }) => {
+          if (isDisposed) return;
+          RectAreaLightUniformsLib.init();
+          topPanel = new THREE.RectAreaLight(0xfff4e2, 3.8, 7.2, 1.8);
+          topPanel.position.set(0, 5.4, 1.6);
+          topPanel.lookAt(0, 1.2, 0);
+          scene.add(topPanel);
+          requestRenderRef.current?.();
+        })
+        .catch(() => {
+          // Optional area light enhancement failed to load; standard lighting remains active.
+        });
     }
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
     const metalMaps = createBrushedMetalMaps(maxAniso);
     const knurlTex = createKnurledRingMap(maxAniso);
     const monitorTex = createEditingMonitorTexture(maxAniso);
@@ -216,15 +231,22 @@ export function EditingSuiteScene() {
       bumpScale: 0.006,
     });
 
-    const goldMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc5a46d,
-      metalness: 0.96,
-      roughness: 0.2,
-      anisotropy: 0.85,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.006,
-      roughnessMap: metalMaps.roughnessMap,
-    });
+    const goldMat = useHeavyFx
+      ? new THREE.MeshPhysicalMaterial({
+          color: 0xc5a46d,
+          metalness: 0.96,
+          roughness: 0.2,
+          anisotropy: 0.85,
+          bumpMap: metalMaps.bumpMap,
+          bumpScale: 0.006,
+          roughnessMap: metalMaps.roughnessMap,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0xc5a46d,
+          metalness: 0.92,
+          roughness: 0.24,
+          roughnessMap: metalMaps.roughnessMap,
+        });
 
     const steelMat = new THREE.MeshStandardMaterial({
       color: 0xd0d4da,
@@ -275,14 +297,14 @@ export function EditingSuiteScene() {
 
     const glassSliceMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4eee4,
-      metalness: 0.04,
+      metalness: useTransmission ? 0.04 : 0.14,
       roughness: 0.07,
-      transmission: isSoftwareGl ? 0 : 0.86,
+      transmission: useTransmission ? 0.86 : 0,
       transparent: true,
-      opacity: isSoftwareGl ? 0.24 : 0.92,
+      opacity: useTransmission ? 0.92 : 0.22,
       ior: 1.54,
       thickness: 0.35,
-      clearcoat: 1.0,
+      clearcoat: isLowEnd ? 0.6 : 1.0,
       depthWrite: false,
     });
 
@@ -693,7 +715,7 @@ export function EditingSuiteScene() {
     layersGroup.add(slice1, sliceGoldBar, sliceBottomBar);
     suiteRoot.add(layersGroup);
 
-    if (!isSoftwareGl) {
+    if (useHeavyFx) {
       renderer.compile(scene, camera);
     }
 
@@ -705,7 +727,6 @@ export function EditingSuiteScene() {
     let frameId = 0;
     const afterDrawHandle: AfterDrawHandle = { timerId: null };
     let lastTime = performance.now();
-    let isDisposed = false;
 
     const requestRender = () => {
       if (isDisposed) return;

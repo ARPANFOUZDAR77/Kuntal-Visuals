@@ -8,37 +8,110 @@ let cachedSoftwareGl: boolean | null = null;
  * or non-accelerated devices without altering scene content or layout.
  */
 export function detectSoftwareWebGl(): boolean {
-  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
-  if (typeof document === 'undefined') return true;
+  return probeWebGl().software;
+}
+
+let cachedLowEnd: boolean | null = null;
+
+/**
+ * Detects low-end phones, constrained CPUs/RAM, or software WebGL renderers
+ * so Three.js scenes drop multi-pass effects (transmission, shadows, LTC area
+ * lights) and high DPR without removing visual identity.
+ */
+export function isLowEndDevice(): boolean {
+  if (cachedLowEnd !== null) return cachedLowEnd;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return true;
+  if (detectSoftwareWebGl()) {
+    cachedLowEnd = true;
+    return true;
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const mem = nav.deviceMemory;
+  const cores = nav.hardwareConcurrency || 0;
+  const isMobile = window.matchMedia?.('(max-width: 767px)').matches ?? false;
+  const saveData = Boolean(
+    (nav as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  );
+  cachedLowEnd =
+    saveData ||
+    (typeof mem === 'number' && mem <= 4) ||
+    (cores > 0 && cores <= 2) ||
+    (isMobile && cores > 0 && cores <= 4);
+  return cachedLowEnd;
+}
+
+export function scheduleSceneInit(cb: () => void): () => void {
+  const win = window as Window & {
+    requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let cancelled = false;
+  let rafId = 0;
+  let timerId = 0;
+  let idleId = 0;
+
+  // Let the first frame of HTML/CSS paint before starting WebGL initialization
+  rafId = requestAnimationFrame(() => {
+    if (cancelled) return;
+    if (typeof win.requestIdleCallback === 'function') {
+      idleId = win.requestIdleCallback(
+        () => {
+          if (!cancelled) cb();
+        },
+        { timeout: 180 }
+      );
+    } else {
+      timerId = window.setTimeout(() => {
+        if (!cancelled) cb();
+      }, 16);
+    }
+  });
+
+  return () => {
+    cancelled = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (timerId) window.clearTimeout(timerId);
+    if (idleId && typeof win.cancelIdleCallback === 'function') {
+      win.cancelIdleCallback(idleId);
+    }
+  };
+}
+
+let cachedWebGlAvailable: boolean | null = null;
+
+function probeWebGl(): { available: boolean; software: boolean } {
+  if (cachedWebGlAvailable !== null && cachedSoftwareGl !== null) {
+    return { available: cachedWebGlAvailable, software: cachedSoftwareGl };
+  }
+  if (typeof document === 'undefined') {
+    cachedWebGlAvailable = false;
+    cachedSoftwareGl = true;
+    return { available: false, software: true };
+  }
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
     if (!gl) {
+      cachedWebGlAvailable = false;
       cachedSoftwareGl = true;
-      return true;
+      return { available: false, software: true };
     }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
     gl.getExtension('WEBGL_lose_context')?.loseContext();
+    cachedWebGlAvailable = true;
     cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    return cachedSoftwareGl;
+    return { available: true, software: cachedSoftwareGl };
   } catch {
+    cachedWebGlAvailable = false;
     cachedSoftwareGl = true;
-    return true;
+    return { available: false, software: true };
   }
 }
 
 export function isWebGlAvailable(): boolean {
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    const ok = Boolean(gl);
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return ok;
-  } catch {
-    return false;
-  }
+  return probeWebGl().available;
 }
 
 export interface AfterDrawHandle {

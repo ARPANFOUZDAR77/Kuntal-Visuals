@@ -1,20 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import {
   Check,
   Copy,
   Instagram,
   Mail,
-  MessageCircle,
-  Phone,
   Send,
 } from 'lucide-react';
-import { ContactScene } from './three/ContactScene';
+import { ViewportGate } from './ViewportGate';
 import {
   cleanInstagramUrl,
   getInstagramDmUrl,
-  sanitizeWhatsappNumber,
 } from '../lib/storage';
 import type { PortfolioCategory, StudioService, StudioSettings } from '../types/studio';
+
+const ContactScene = lazy(() =>
+  import('./three/ContactScene').then((m) => ({ default: m.ContactScene }))
+);
 
 interface ContactSectionProps {
   services: StudioService[];
@@ -62,7 +63,6 @@ export function ContactSection({
     }));
   }, [preselectedService, services]);
 
-  const cleanWa = sanitizeWhatsappNumber(settings.whatsappNumber);
   const igDmUrl = getInstagramDmUrl(settings.instagramUrl);
   const igProfileUrl = cleanInstagramUrl(settings.instagramUrl);
 
@@ -127,14 +127,6 @@ export function ContactSection({
     }
   };
 
-  const whatsappHref = cleanWa
-    ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(
-        submitted
-          ? buildBriefText(submitted)
-          : `Hi ${settings.brandName}, I would like to start a creative project.`
-      )}`
-    : '';
-
   const mailtoHref = settings.contactEmail.trim()
     ? `mailto:${encodeURIComponent(settings.contactEmail.trim())}?subject=${encodeURIComponent(
         submitted
@@ -149,8 +141,15 @@ export function ContactSection({
       aria-labelledby="contact-heading"
       className="relative py-24 sm:py-32 px-5 sm:px-8 border-t border-white/10 bg-[#050505] overflow-hidden"
     >
-      {/* Ambient 3D glass orbs and gold orbital rings */}
-      <ContactScene />
+      {/* Ambient 3D glass orbs and gold orbital rings (mounted lazily when scrolled near) */}
+      <ViewportGate
+        rootMargin="320px 0px"
+        className="pointer-events-none absolute inset-0"
+      >
+        <Suspense fallback={null}>
+          <ContactScene />
+        </Suspense>
+      </ViewportGate>
 
       <div className="relative z-10 max-w-7xl mx-auto">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
@@ -166,7 +165,7 @@ export function ContactSection({
               Let&apos;s craft something people remember.
             </h2>
             <p className="text-sm sm:text-base text-[#A3A3A8] leading-relaxed mt-5">
-              Share your vision, timeline, and creative references. Reach out directly through Instagram DM, WhatsApp, or the project brief form.
+              Share your vision, timeline, and creative references. Reach out directly through Instagram DM, Gmail, or the project brief form.
             </p>
 
             <div className="mt-8 flex flex-col gap-3">
@@ -183,46 +182,17 @@ export function ContactSection({
                 <Send className="w-3.5 h-3.5" />
               </a>
 
-              {whatsappHref && (
-                <a
-                  href={whatsappHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full sm:w-auto inline-flex items-center justify-between gap-4 px-6 py-4 rounded-sm bg-[#141416] hover:bg-[#1B1B1B] border border-white/15 hover:border-[#C5A46D]/60 text-[#F5F5F5] text-xs font-semibold tracking-[0.14em] uppercase transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2.5">
-                    <MessageCircle className="w-4 h-4 text-[#C5A46D]" />
-                    Chat on WhatsApp
-                  </span>
-                  <span className="font-tabular text-[11px] text-[#A3A3A8]">
-                    {settings.whatsappNumber}
-                  </span>
-                </a>
-              )}
-
-              {cleanWa && (
-                <a
-                  href={`tel:+${cleanWa}`}
-                  className="w-full sm:w-auto inline-flex items-center justify-between gap-4 px-6 py-3.5 rounded-sm bg-[#101012] hover:bg-[#1B1B1B] border border-white/12 hover:border-[#C5A46D]/50 text-[#F5F5F5] text-xs font-semibold tracking-[0.14em] uppercase transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2.5">
-                    <Phone className="w-4 h-4 text-[#C5A46D]" />
-                    Call Mobile
-                  </span>
-                  <span className="font-tabular text-[11px] text-[#A3A3A8]">
-                    {settings.whatsappNumber}
-                  </span>
-                </a>
-              )}
-
               {mailtoHref && (
                 <a
                   href={mailtoHref}
-                  className="w-full sm:w-auto inline-flex items-center justify-between gap-4 px-6 py-3.5 rounded-sm bg-[#101012] border border-white/12 hover:border-[#C5A46D]/45 text-[#F5F5F5]/90 text-xs font-medium tracking-[0.08em] transition-colors"
+                  className="w-full sm:w-auto inline-flex items-center justify-between gap-4 px-6 py-4 rounded-sm bg-[#141416] hover:bg-[#1B1B1B] border border-white/15 hover:border-[#C5A46D]/60 text-[#F5F5F5] text-xs font-semibold tracking-[0.14em] uppercase transition-colors"
                 >
-                  <span className="inline-flex items-center gap-2.5 truncate">
-                    <Mail className="w-4 h-4 text-[#C5A46D] shrink-0" />
-                    <span className="truncate">{settings.contactEmail}</span>
+                  <span className="inline-flex items-center gap-2.5 shrink-0">
+                    <Mail className="w-4 h-4 text-[#C5A46D]" />
+                    Send Email
+                  </span>
+                  <span className="font-tabular normal-case tracking-normal text-xs text-[#A3A3A8] truncate">
+                    {settings.contactEmail}
                   </span>
                 </a>
               )}
@@ -230,14 +200,14 @@ export function ContactSection({
 
             <div className="mt-10 pt-6 border-t border-white/10 text-xs text-[#A3A3A8] space-y-1.5">
               <p>{settings.location}</p>
-              {cleanWa && (
+              {settings.contactEmail && (
                 <p>
-                  Mobile &amp; WhatsApp:{' '}
+                  Email:{' '}
                   <a
-                    href={`tel:+${cleanWa}`}
-                    className="font-tabular text-[#F5F5F5] hover:text-[#C5A46D] transition-colors underline underline-offset-4"
+                    href={mailtoHref}
+                    className="text-[#F5F5F5] hover:text-[#C5A46D] transition-colors underline underline-offset-4"
                   >
-                    {settings.whatsappNumber}
+                    {settings.contactEmail}
                   </a>
                 </p>
               )}
@@ -267,7 +237,7 @@ export function ContactSection({
                     Brief Ready to Send
                   </h3>
                   <p className="text-sm text-[#A3A3A8] leading-relaxed mt-3 max-w-lg">
-                    Your project brief is ready below. Copy it or open Instagram DM to send it directly to {settings.brandName}.
+                    Your project brief is ready below. Send it by email, copy it, or open Instagram DM to message {settings.brandName} directly.
                   </p>
 
                   <div className="mt-6 rounded-lg bg-[#050505] border border-white/10 p-5 text-sm text-[#F5F5F5]/90 space-y-2">
@@ -287,15 +257,13 @@ export function ContactSection({
                   </div>
 
                   <div className="mt-6 flex flex-wrap gap-3">
-                    {whatsappHref && (
+                    {mailtoHref && (
                       <a
-                        href={whatsappHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                        href={mailtoHref}
                         className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold tracking-[0.14em] uppercase bg-[#C5A46D] hover:bg-[#D7BE91] text-[#050505] rounded-sm transition-colors"
                       >
-                        <MessageCircle className="w-4 h-4" />
-                        Send on WhatsApp
+                        <Mail className="w-4 h-4" />
+                        Send via Email
                       </a>
                     )}
 
@@ -326,16 +294,6 @@ export function ContactSection({
                       <Instagram className="w-4 h-4" />
                       Open Instagram DM
                     </a>
-
-                    {mailtoHref && (
-                      <a
-                        href={mailtoHref}
-                        className="inline-flex items-center gap-2 px-5 py-3 text-xs font-semibold tracking-[0.14em] uppercase border border-white/20 hover:border-[#C5A46D] text-[#F5F5F5] rounded-sm transition-colors"
-                      >
-                        <Mail className="w-4 h-4" />
-                        Open Email App
-                      </a>
-                    )}
 
                     <button
                       type="button"

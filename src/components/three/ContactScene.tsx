@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   detectSoftwareWebGl,
+  isLowEndDevice,
   isWebGlAvailable,
   clearAfterDraw,
   scheduleAfterDraw,
@@ -17,14 +18,16 @@ export function ContactScene() {
     if (!container || !isWebGlAvailable()) return;
 
     const isSoftwareGl = detectSoftwareWebGl();
+    const isLowEnd = isLowEndDevice();
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const useTransmission = !isSoftwareGl && !isLowEnd && !isMobile;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
+        antialias: !isSoftwareGl && !isLowEnd,
+        powerPreference: isLowEnd ? 'low-power' : 'default',
         alpha: true,
       });
     } catch {
@@ -34,7 +37,7 @@ export function ContactScene() {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(isLowEnd ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x050505, 0);
 
     const width = Math.max(container.clientWidth, 1);
@@ -77,14 +80,14 @@ export function ContactScene() {
 
     const glassOrbMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4eee4,
-      metalness: 0.05,
+      metalness: useTransmission ? 0.05 : 0.14,
       roughness: 0.07,
-      transmission: isSoftwareGl ? 0 : 0.88,
+      transmission: useTransmission ? 0.88 : 0,
       transparent: true,
-      opacity: isSoftwareGl ? 0.28 : 0.95,
+      opacity: useTransmission ? 0.95 : 0.24,
       ior: 1.55,
       thickness: 0.9,
-      clearcoat: 1,
+      clearcoat: isLowEnd ? 0.6 : 1,
       depthWrite: false,
     });
 
@@ -92,11 +95,11 @@ export function ContactScene() {
     scene.add(group);
 
     const geometries: THREE.BufferGeometry[] = [];
-    const ringGeo1 = new THREE.TorusGeometry(2.9, 0.018, 12, 92);
-    const ringGeo1Sub = new THREE.TorusGeometry(2.55, 0.012, 12, 84);
-    const ringGeo2 = new THREE.TorusGeometry(2.2, 0.015, 12, 80);
-    const orbGeo = new THREE.IcosahedronGeometry(0.46, 4);
-    const bandGeo = new THREE.TorusGeometry(0.56, 0.014, 10, 56);
+    const ringGeo1 = new THREE.TorusGeometry(2.9, 0.018, 10, isLowEnd ? 48 : 92);
+    const ringGeo1Sub = new THREE.TorusGeometry(2.55, 0.012, 10, isLowEnd ? 44 : 84);
+    const ringGeo2 = new THREE.TorusGeometry(2.2, 0.015, 10, isLowEnd ? 44 : 80);
+    const orbGeo = new THREE.IcosahedronGeometry(0.46, isLowEnd ? 2 : 4);
+    const bandGeo = new THREE.TorusGeometry(0.56, 0.014, 8, isLowEnd ? 32 : 56);
     const prismCoreGeo = new THREE.OctahedronGeometry(0.18, 0);
     geometries.push(ringGeo1, ringGeo1Sub, ringGeo2, orbGeo, bandGeo, prismCoreGeo);
 

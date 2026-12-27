@@ -13,6 +13,7 @@ import { ServiceCard3D } from './components/ServiceCard3D';
 import { LightboxModal } from './components/LightboxModal';
 import { InstagramSection } from './components/InstagramSection';
 import { ContactSection } from './components/ContactSection';
+import { ViewportGate } from './components/ViewportGate';
 import { DEFAULT_STUDIO_DATA } from './data/defaultStudio';
 import { cleanInstagramUrl } from './lib/storage';
 import type {
@@ -56,8 +57,8 @@ export default function App() {
   // Brief non-blocking editorial curtain reveal with smooth fade-out
   useEffect(() => {
     if (introPhase === 'done') return;
-    const fadeTimer = window.setTimeout(() => setIntroPhase('fading'), 560);
-    const doneTimer = window.setTimeout(() => setIntroPhase('done'), 1000);
+    const fadeTimer = window.setTimeout(() => setIntroPhase('fading'), 220);
+    const doneTimer = window.setTimeout(() => setIntroPhase('done'), 560);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
@@ -361,17 +362,26 @@ export default function App() {
               </div>
             </div>
 
-            {/* Interactive 3D Composite Color Grading & Editing Console */}
+            {/* Interactive 3D Composite Color Grading & Editing Console (lazy-mounted on scroll) */}
             <div className="reveal-up">
-              <Suspense
+              <ViewportGate
+                rootMargin="360px 0px"
                 fallback={
                   <div className="w-full h-[460px] md:h-[580px] rounded-2xl border border-white/10 bg-[#0A0A0C] flex items-center justify-center text-xs tracking-[0.18em] uppercase text-[#A3A3A8]">
-                    Loading 3D Editing Suite...
+                    Interactive 3D Editing Suite
                   </div>
                 }
               >
-                <EditingSuiteScene />
-              </Suspense>
+                <Suspense
+                  fallback={
+                    <div className="w-full h-[460px] md:h-[580px] rounded-2xl border border-white/10 bg-[#0A0A0C] flex items-center justify-center text-xs tracking-[0.18em] uppercase text-[#A3A3A8]">
+                      Loading 3D Editing Suite...
+                    </div>
+                  }
+                >
+                  <EditingSuiteScene />
+                </Suspense>
+              </ViewportGate>
             </div>
 
             {/* Three quiet craft pillars directly beneath the editing suite */}

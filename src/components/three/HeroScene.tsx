@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import {
   createBrushedMetalMaps,
   createColorWheelDialTexture,
   createRadialContactShadowTexture,
   detectSoftwareWebGl,
+  isLowEndDevice,
   isWebGlAvailable,
+  scheduleSceneInit,
   clearAfterDraw,
   scheduleAfterDraw,
   type AfterDrawHandle,
@@ -28,161 +29,181 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     const container = containerRef.current;
     if (!container) return;
 
-    if (!isWebGlAvailable()) {
-      setFallbackActive(true);
-      return;
-    }
+    let disposeScene: (() => void) | null = null;
+    const cancelInit = scheduleSceneInit(() => {
+      if (!isWebGlAvailable()) {
+        setFallbackActive(true);
+        return;
+      }
 
-    const isSoftwareGl = detectSoftwareWebGl();
-    const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const isSoftwareGl = detectSoftwareWebGl();
+      const isLowEnd = isLowEndDevice();
+      const isMobile = window.matchMedia('(max-width: 767px)').matches;
+      const useHeavyFx = !isSoftwareGl && !isLowEnd;
+      const useTransmission = useHeavyFx && !isMobile;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
-        alpha: false,
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: useHeavyFx,
+          powerPreference: isLowEnd ? 'low-power' : 'default',
+          alpha: false,
+        });
+      } catch {
+        setFallbackActive(true);
+        return;
+      }
+
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+      renderer.setPixelRatio(
+        isLowEnd ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+      );
+      renderer.shadowMap.enabled = useHeavyFx;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.setClearColor(0x050505, 1);
+
+      const width = Math.max(container.clientWidth, 1);
+      const height = Math.max(container.clientHeight, 1);
+      renderer.setSize(width, height);
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      container.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050505);
+      scene.fog = new THREE.FogExp2(0x050505, 0.044);
+
+      const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
+      camera.position.set(0, 0.2, isMobile ? 8.9 : 7.65);
+
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      const envTarget = pmremGenerator.fromScene(roomEnv, isLowEnd ? 0.08 : 0.04);
+      scene.environment = envTarget.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+
+      // Studio three-point lighting + warm internal core highlight
+      const hemiLight = new THREE.HemisphereLight(0x7c8ea8, 0x101012, isLowEnd ? 1.1 : 0.9);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xffe7c4, isLowEnd ? 3.2 : 2.9);
+      keyLight.position.set(5, 6, 5.5);
+      keyLight.castShadow = useHeavyFx;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.left = -4.2;
+      keyLight.shadow.camera.right = 4.2;
+      keyLight.shadow.camera.top = 4.2;
+      keyLight.shadow.camera.bottom = -4.2;
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 20;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0xc5a46d, 2.1);
+      rimLight.position.set(-5.5, 2.4, -4.5);
+      scene.add(rimLight);
+
+      const coolAccent = new THREE.DirectionalLight(0x9ab4d4, 0.9);
+      coolAccent.position.set(-4, -3, 3.5);
+      scene.add(coolAccent);
+
+      const coreGlowLight = new THREE.PointLight(0xd7be91, 3.2, 6.0, 2);
+      coreGlowLight.position.set(isMobile ? 0 : 1.6, isMobile ? 0.35 : 0.05, 0.85);
+      scene.add(coreGlowLight);
+
+      const softboxes: THREE.RectAreaLight[] = [];
+      let isDisposed = false;
+      if (useHeavyFx) {
+        import('three/addons/lights/RectAreaLightUniformsLib.js')
+          .then(({ RectAreaLightUniformsLib }) => {
+            if (isDisposed) return;
+            RectAreaLightUniformsLib.init();
+            const topSoft = new THREE.RectAreaLight(0xfff1dc, 4.4, 6, 1.6);
+            topSoft.position.set(0, 4.6, 2.2);
+            topSoft.lookAt(0, 0, 0);
+            scene.add(topSoft);
+            softboxes.push(topSoft);
+
+            const sideSoft = new THREE.RectAreaLight(0xc5a46d, 3.2, 1.4, 5.2);
+            sideSoft.position.set(4.6, 0.4, 1.8);
+            sideSoft.lookAt(0, 0, 0);
+            scene.add(sideSoft);
+            softboxes.push(sideSoft);
+          })
+          .catch(() => {
+            // Optional area light enhancement failed to load; standard lighting remains active.
+          });
+      }
+
+      const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+      const metalMaps = createBrushedMetalMaps(maxAniso);
+      const dialTex = createColorWheelDialTexture(maxAniso);
+      const shadowTex = createRadialContactShadowTexture();
+
+      const goldMat = useHeavyFx
+        ? new THREE.MeshPhysicalMaterial({
+            color: 0xc5a46d,
+            metalness: 0.96,
+            roughness: 0.2,
+            anisotropy: 0.85,
+            bumpMap: metalMaps.bumpMap,
+            bumpScale: 0.008,
+            roughnessMap: metalMaps.roughnessMap,
+          })
+        : new THREE.MeshStandardMaterial({
+            color: 0xc5a46d,
+            metalness: 0.92,
+            roughness: 0.24,
+            roughnessMap: metalMaps.roughnessMap,
+          });
+
+      const titaniumMat = new THREE.MeshStandardMaterial({
+        color: 0x222328,
+        metalness: 0.9,
+        roughness: 0.38,
+        bumpMap: isLowEnd ? null : metalMaps.bumpMap,
+        bumpScale: 0.006,
       });
-    } catch {
-      setFallbackActive(true);
-      return;
-    }
 
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2)
-    );
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0x050505, 1);
+      const matteCharcoalMat = new THREE.MeshStandardMaterial({
+        color: 0x131316,
+        metalness: 0.34,
+        roughness: 0.72,
+      });
 
-    const width = Math.max(container.clientWidth, 1);
-    const height = Math.max(container.clientHeight, 1);
-    renderer.setSize(width, height);
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    container.appendChild(renderer.domElement);
+      const dialMat = new THREE.MeshStandardMaterial({
+        map: dialTex,
+        metalness: 0.72,
+        roughness: 0.34,
+      });
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050505);
-    scene.fog = new THREE.FogExp2(0x050505, 0.044);
+      const silverEdgeMat = new THREE.MeshStandardMaterial({
+        color: 0xd5d8de,
+        metalness: 0.95,
+        roughness: 0.2,
+      });
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
-    camera.position.set(0, 0.2, isMobile ? 8.9 : 7.65);
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
-
-    // Studio three-point lighting + warm internal core highlight
-    const hemiLight = new THREE.HemisphereLight(0x7c8ea8, 0x101012, 0.9);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xffe7c4, 2.9);
-    keyLight.position.set(5, 6, 5.5);
-    keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -4.2;
-    keyLight.shadow.camera.right = 4.2;
-    keyLight.shadow.camera.top = 4.2;
-    keyLight.shadow.camera.bottom = -4.2;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 20;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0xc5a46d, 2.1);
-    rimLight.position.set(-5.5, 2.4, -4.5);
-    scene.add(rimLight);
-
-    const coolAccent = new THREE.DirectionalLight(0x9ab4d4, 0.9);
-    coolAccent.position.set(-4, -3, 3.5);
-    scene.add(coolAccent);
-
-    const coreGlowLight = new THREE.PointLight(0xd7be91, 3.2, 6.0, 2);
-    coreGlowLight.position.set(isMobile ? 0 : 1.6, isMobile ? 0.35 : 0.05, 0.85);
-    scene.add(coreGlowLight);
-
-    const softboxes: THREE.RectAreaLight[] = [];
-    if (!isSoftwareGl) {
-      RectAreaLightUniformsLib.init();
-      const topSoft = new THREE.RectAreaLight(0xfff1dc, 4.4, 6, 1.6);
-      topSoft.position.set(0, 4.6, 2.2);
-      topSoft.lookAt(0, 0, 0);
-      scene.add(topSoft);
-      softboxes.push(topSoft);
-
-      const sideSoft = new THREE.RectAreaLight(0xc5a46d, 3.2, 1.4, 5.2);
-      sideSoft.position.set(4.6, 0.4, 1.8);
-      sideSoft.lookAt(0, 0, 0);
-      scene.add(sideSoft);
-      softboxes.push(sideSoft);
-    }
-
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const metalMaps = createBrushedMetalMaps(maxAniso);
-    const dialTex = createColorWheelDialTexture(maxAniso);
-    const shadowTex = createRadialContactShadowTexture();
-
-    const goldMat = new THREE.MeshPhysicalMaterial({
-      color: 0xc5a46d,
-      metalness: 0.96,
-      roughness: 0.2,
-      anisotropy: 0.85,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.008,
-      roughnessMap: metalMaps.roughnessMap,
-    });
-
-    const titaniumMat = new THREE.MeshStandardMaterial({
-      color: 0x222328,
-      metalness: 0.9,
-      roughness: 0.38,
-      bumpMap: metalMaps.bumpMap,
-      bumpScale: 0.006,
-    });
-
-    const matteCharcoalMat = new THREE.MeshStandardMaterial({
-      color: 0x131316,
-      metalness: 0.34,
-      roughness: 0.72,
-    });
-
-    const dialMat = new THREE.MeshStandardMaterial({
-      map: dialTex,
-      metalness: 0.72,
-      roughness: 0.34,
-    });
-
-    const silverEdgeMat = new THREE.MeshStandardMaterial({
-      color: 0xd5d8de,
-      metalness: 0.95,
-      roughness: 0.2,
-    });
-
-    const glassPlateMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf4eee4,
-      metalness: 0.04,
-      roughness: 0.07,
-      transmission: isSoftwareGl ? 0 : 0.86,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.25 : 0.95,
-      ior: 1.58,
-      thickness: 0.45,
-      attenuationColor: new THREE.Color(0xc5a46d),
-      attenuationDistance: 4.0,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      depthWrite: false,
-    });
+      const glassPlateMat = new THREE.MeshPhysicalMaterial({
+        color: 0xf4eee4,
+        metalness: useTransmission ? 0.04 : 0.14,
+        roughness: 0.07,
+        transmission: useTransmission ? 0.86 : 0,
+        transparent: true,
+        opacity: useTransmission ? 0.95 : 0.22,
+        ior: 1.58,
+        thickness: 0.45,
+        attenuationColor: new THREE.Color(0xc5a46d),
+        attenuationDistance: 4.0,
+        clearcoat: isLowEnd ? 0.6 : 1.0,
+        clearcoatRoughness: 0.05,
+        depthWrite: false,
+      });
 
     const geometries: THREE.BufferGeometry[] = [];
     const registerGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -215,12 +236,16 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     outerHaloGroup.rotation.y = -0.16;
     sculptureRoot.add(outerHaloGroup);
 
-    const outerHaloGeo = registerGeo(new THREE.TorusGeometry(2.14, 0.048, 24, 108));
+    const outerHaloGeo = registerGeo(
+      new THREE.TorusGeometry(2.14, 0.048, isLowEnd ? 12 : 24, isLowEnd ? 56 : 108)
+    );
     const outerHalo = new THREE.Mesh(outerHaloGeo, goldMat);
-    outerHalo.castShadow = !isSoftwareGl;
+    outerHalo.castShadow = useHeavyFx;
     outerHaloGroup.add(outerHalo);
 
-    const innerHaloWireGeo = registerGeo(new THREE.TorusGeometry(2.26, 0.014, 12, 108));
+    const innerHaloWireGeo = registerGeo(
+      new THREE.TorusGeometry(2.26, 0.014, isLowEnd ? 8 : 12, isLowEnd ? 48 : 108)
+    );
     const innerHaloWire = new THREE.Mesh(innerHaloWireGeo, silverEdgeMat);
     outerHaloGroup.add(innerHaloWire);
 
@@ -251,13 +276,17 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     }
 
     // 2. Calibrated Tonal Grading Ring (Shadow / Mid / High / Lift / Gamma / Gain)
-    const dialGeo = registerGeo(new THREE.CylinderGeometry(1.82, 1.82, 0.24, 80, 1, true));
+    const dialGeo = registerGeo(
+      new THREE.CylinderGeometry(1.82, 1.82, 0.24, isLowEnd ? 40 : 80, 1, true)
+    );
     dialGeo.rotateX(Math.PI / 2);
     const dialRing = new THREE.Mesh(dialGeo, dialMat);
     dialRing.rotation.x = 0.12;
     sculptureRoot.add(dialRing);
 
-    const bezelRingGeo = registerGeo(new THREE.TorusGeometry(1.82, 0.026, 16, 80));
+    const bezelRingGeo = registerGeo(
+      new THREE.TorusGeometry(1.82, 0.026, isLowEnd ? 8 : 16, isLowEnd ? 40 : 80)
+    );
     const bezelFront = new THREE.Mesh(bezelRingGeo, titaniumMat);
     bezelFront.position.z = 0.12;
     const bezelBack = new THREE.Mesh(bezelRingGeo, silverEdgeMat);
@@ -392,7 +421,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       const geo = registerGeo(new THREE.BoxGeometry(c.w, 0.088, 0.068));
       const mesh = new THREE.Mesh(geo, c.mat);
       mesh.position.set(c.x, c.y, 0.01);
-      mesh.castShadow = !isSoftwareGl;
+      mesh.castShadow = useHeavyFx;
       timelineGroup.add(mesh);
     });
 
@@ -503,7 +532,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     scene.add(shadowPlane);
 
     // Instanced subtle atmospheric dust motes
-    const particleCount = isMobile ? 42 : 120;
+    const particleCount = isLowEnd ? 28 : isMobile ? 42 : 110;
     const moteGeo = registerGeo(new THREE.IcosahedronGeometry(0.02, 0));
     const moteMat = new THREE.MeshStandardMaterial({
       color: 0xf5f5f5,
@@ -552,7 +581,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     motes.computeBoundingSphere();
     scene.add(motes);
 
-    if (!isSoftwareGl) {
+    if (useHeavyFx) {
       renderer.compile(scene, camera);
     }
 
@@ -565,7 +594,6 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     let currentRotY = targetRotY;
     let isMobileNow = isMobile;
     let isVisible = true;
-    let isDisposed = false;
     let frameId = 0;
     const afterDrawHandle: AfterDrawHandle = { timerId: null };
     let lastTime = performance.now();
@@ -677,11 +705,17 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       renderer.render(scene, camera);
     };
 
+    let lastLowEndRender = 0;
     const tick = () => {
       if (isDisposed) return;
       frameId = 0;
       if (!isVisible || document.hidden) return;
       const now = performance.now();
+      if (isLowEnd && !isSoftwareGl && now - lastLowEndRender < 32) {
+        frameId = requestAnimationFrame(tick);
+        return;
+      }
+      lastLowEndRender = now;
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       renderFrame(dt);
@@ -713,7 +747,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
-    return () => {
+    disposeScene = () => {
       isDisposed = true;
       if (frameId) cancelAnimationFrame(frameId);
       clearAfterDraw(afterDrawHandle);
@@ -751,6 +785,12 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
+    };
+    });
+
+    return () => {
+      cancelInit();
+      disposeScene?.();
     };
   }, []);
 
