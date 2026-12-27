@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
+  createStudioEnvMap,
   detectSoftwareWebGl,
   isLowEndDevice,
   isWebGlAvailable,
@@ -20,7 +20,6 @@ export function ContactScene() {
     const isSoftwareGl = detectSoftwareWebGl();
     const isLowEnd = isLowEndDevice();
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const useTransmission = !isSoftwareGl && !isLowEnd && !isMobile;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
@@ -52,12 +51,8 @@ export function ContactScene() {
     const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 40);
     camera.position.set(0, 0, 8.6);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, 0.05);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    const envTarget = createStudioEnvMap();
+    scene.environment = envTarget;
 
     const hemi = new THREE.HemisphereLight(0x889ab0, 0x101010, 0.72);
     const key = new THREE.DirectionalLight(0xffe6bf, 2.2);
@@ -80,13 +75,11 @@ export function ContactScene() {
 
     const glassOrbMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4eee4,
-      metalness: useTransmission ? 0.05 : 0.14,
-      roughness: 0.07,
-      transmission: useTransmission ? 0.88 : 0,
+      metalness: 0.16,
+      roughness: 0.06,
       transparent: true,
-      opacity: useTransmission ? 0.95 : 0.24,
-      ior: 1.55,
-      thickness: 0.9,
+      opacity: 0.24,
+      ior: 1.54,
       clearcoat: isLowEnd ? 0.6 : 1,
       depthWrite: false,
     });

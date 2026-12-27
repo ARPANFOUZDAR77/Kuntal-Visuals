@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   createBrushedMetalMaps,
   createColorWheelDialTexture,
   createRadialContactShadowTexture,
+  createStudioEnvMap,
   detectSoftwareWebGl,
   isLowEndDevice,
   isWebGlAvailable,
@@ -40,7 +40,6 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       const isLowEnd = isLowEndDevice();
       const isMobile = window.matchMedia('(max-width: 767px)').matches;
       const useHeavyFx = !isSoftwareGl && !isLowEnd;
-      const useTransmission = useHeavyFx && !isMobile;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       let renderer: THREE.WebGLRenderer;
@@ -71,6 +70,8 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       renderer.domElement.style.display = 'block';
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
+      renderer.domElement.style.opacity = '0';
+      renderer.domElement.style.transition = 'opacity 420ms ease';
       container.appendChild(renderer.domElement);
 
       const scene = new THREE.Scene();
@@ -80,12 +81,8 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
       camera.position.set(0, 0.2, isMobile ? 8.9 : 7.65);
 
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      const envTarget = pmremGenerator.fromScene(roomEnv, isLowEnd ? 0.08 : 0.04);
-      scene.environment = envTarget.texture;
-      roomEnv.dispose();
-      pmremGenerator.dispose();
+      const envTarget = createStudioEnvMap();
+      scene.environment = envTarget;
 
       // Studio three-point lighting + warm internal core highlight
       const hemiLight = new THREE.HemisphereLight(0x7c8ea8, 0x101012, isLowEnd ? 1.1 : 0.9);
@@ -117,28 +114,15 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       coreGlowLight.position.set(isMobile ? 0 : 1.6, isMobile ? 0.35 : 0.05, 0.85);
       scene.add(coreGlowLight);
 
-      const softboxes: THREE.RectAreaLight[] = [];
       let isDisposed = false;
       if (useHeavyFx) {
-        import('three/addons/lights/RectAreaLightUniformsLib.js')
-          .then(({ RectAreaLightUniformsLib }) => {
-            if (isDisposed) return;
-            RectAreaLightUniformsLib.init();
-            const topSoft = new THREE.RectAreaLight(0xfff1dc, 4.4, 6, 1.6);
-            topSoft.position.set(0, 4.6, 2.2);
-            topSoft.lookAt(0, 0, 0);
-            scene.add(topSoft);
-            softboxes.push(topSoft);
+        const topFill = new THREE.DirectionalLight(0xfff1dc, 1.05);
+        topFill.position.set(0, 6.2, 2.8);
+        scene.add(topFill);
 
-            const sideSoft = new THREE.RectAreaLight(0xc5a46d, 3.2, 1.4, 5.2);
-            sideSoft.position.set(4.6, 0.4, 1.8);
-            sideSoft.lookAt(0, 0, 0);
-            scene.add(sideSoft);
-            softboxes.push(sideSoft);
-          })
-          .catch(() => {
-            // Optional area light enhancement failed to load; standard lighting remains active.
-          });
+        const sideFill = new THREE.DirectionalLight(0xc5a46d, 0.85);
+        sideFill.position.set(5.2, 0.8, 2.4);
+        scene.add(sideFill);
       }
 
       const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
@@ -191,15 +175,11 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
 
       const glassPlateMat = new THREE.MeshPhysicalMaterial({
         color: 0xf4eee4,
-        metalness: useTransmission ? 0.04 : 0.14,
-        roughness: 0.07,
-        transmission: useTransmission ? 0.86 : 0,
+        metalness: 0.16,
+        roughness: 0.06,
         transparent: true,
-        opacity: useTransmission ? 0.95 : 0.22,
-        ior: 1.58,
-        thickness: 0.45,
-        attenuationColor: new THREE.Color(0xc5a46d),
-        attenuationDistance: 4.0,
+        opacity: 0.22,
+        ior: 1.54,
         clearcoat: isLowEnd ? 0.6 : 1.0,
         clearcoatRoughness: 0.05,
         depthWrite: false,
@@ -581,10 +561,6 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     motes.computeBoundingSphere();
     scene.add(motes);
 
-    if (useHeavyFx) {
-      renderer.compile(scene, camera);
-    }
-
     let pointerX = 0;
     let pointerY = 0;
     let scrollProgress = 0;
@@ -628,6 +604,9 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
+      if (frameId) cancelAnimationFrame(frameId);
+      frameId = 0;
+      clearAfterDraw(afterDrawHandle);
       setFallbackActive(true);
     };
 
@@ -703,8 +682,17 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       motes.instanceMatrix.needsUpdate = true;
 
       renderer.render(scene, camera);
+      if (!revealed) {
+        revealed = true;
+        revealRaf = requestAnimationFrame(() => {
+          revealRaf = 0;
+          if (!isDisposed) renderer.domElement.style.opacity = '1';
+        });
+      }
     };
 
+    let revealed = false;
+    let revealRaf = 0;
     let lastLowEndRender = 0;
     const tick = () => {
       if (isDisposed) return;
@@ -750,6 +738,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     disposeScene = () => {
       isDisposed = true;
       if (frameId) cancelAnimationFrame(frameId);
+      if (revealRaf) cancelAnimationFrame(revealRaf);
       clearAfterDraw(afterDrawHandle);
       observer.disconnect();
       window.removeEventListener('pointermove', handlePointerMove);
@@ -776,10 +765,6 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       dialTex.dispose();
       shadowTex.dispose();
       envTarget.dispose();
-      softboxes.forEach((l) => {
-        scene.remove(l);
-        l.dispose();
-      });
 
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

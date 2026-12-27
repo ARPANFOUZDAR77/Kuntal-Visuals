@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import {
   createBrushedMetalMaps,
   createEditingMonitorTexture,
   createKnurledRingMap,
   createRadialContactShadowTexture,
+  createStudioEnvMap,
   detectSoftwareWebGl,
   isLowEndDevice,
   isWebGlAvailable,
@@ -101,7 +101,6 @@ export function EditingSuiteScene() {
     const isLowEnd = isLowEndDevice();
     const isMobile = window.matchMedia('(max-width: 767px)').matches;
     const useHeavyFx = !isSoftwareGl && !isLowEnd;
-    const useTransmission = useHeavyFx && !isMobile;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     let renderer: THREE.WebGLRenderer;
@@ -151,12 +150,8 @@ export function EditingSuiteScene() {
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.update();
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmrem.fromScene(roomEnv, isLowEnd ? 0.08 : 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    const envTarget = createStudioEnvMap();
+    scene.environment = envTarget;
 
     const hemi = new THREE.HemisphereLight(0x8fa3bd, 0x101012, isLowEnd ? 1.15 : 0.95);
     scene.add(hemi);
@@ -180,21 +175,10 @@ export function EditingSuiteScene() {
     scene.add(rim);
 
     let isDisposed = false;
-    let topPanel: THREE.RectAreaLight | null = null;
     if (useHeavyFx) {
-      import('three/addons/lights/RectAreaLightUniformsLib.js')
-        .then(({ RectAreaLightUniformsLib }) => {
-          if (isDisposed) return;
-          RectAreaLightUniformsLib.init();
-          topPanel = new THREE.RectAreaLight(0xfff4e2, 3.8, 7.2, 1.8);
-          topPanel.position.set(0, 5.4, 1.6);
-          topPanel.lookAt(0, 1.2, 0);
-          scene.add(topPanel);
-          requestRenderRef.current?.();
-        })
-        .catch(() => {
-          // Optional area light enhancement failed to load; standard lighting remains active.
-        });
+      const topFill = new THREE.DirectionalLight(0xfff4e2, 0.95);
+      topFill.position.set(0, 6.4, 2.2);
+      scene.add(topFill);
     }
 
     const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
@@ -297,13 +281,11 @@ export function EditingSuiteScene() {
 
     const glassSliceMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4eee4,
-      metalness: useTransmission ? 0.04 : 0.14,
+      metalness: 0.14,
       roughness: 0.07,
-      transmission: useTransmission ? 0.86 : 0,
       transparent: true,
-      opacity: useTransmission ? 0.92 : 0.22,
+      opacity: 0.22,
       ior: 1.54,
-      thickness: 0.35,
       clearcoat: isLowEnd ? 0.6 : 1.0,
       depthWrite: false,
     });
@@ -715,10 +697,6 @@ export function EditingSuiteScene() {
     layersGroup.add(slice1, sliceGoldBar, sliceBottomBar);
     suiteRoot.add(layersGroup);
 
-    if (useHeavyFx) {
-      renderer.compile(scene, camera);
-    }
-
     let currentExplode = 0;
     let lastPresetNonce = 0;
     let transitionActive = false;
@@ -835,6 +813,9 @@ export function EditingSuiteScene() {
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
+      if (frameId) cancelAnimationFrame(frameId);
+      frameId = 0;
+      clearAfterDraw(afterDrawHandle);
       setFallbackActive(true);
     };
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
@@ -875,10 +856,6 @@ export function EditingSuiteScene() {
       knurlTex.dispose();
       monitorTex.dispose();
       shadowTex.dispose();
-      if (topPanel) {
-        scene.remove(topPanel);
-        topPanel.dispose();
-      }
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

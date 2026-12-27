@@ -41,40 +41,75 @@ export function isLowEndDevice(): boolean {
 }
 
 export function scheduleSceneInit(cb: () => void): () => void {
-  const win = window as Window & {
-    requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
-    cancelIdleCallback?: (id: number) => void;
-  };
   let cancelled = false;
-  let rafId = 0;
-  let timerId = 0;
-  let idleId = 0;
-
-  // Let the first frame of HTML/CSS paint before starting WebGL initialization
-  rafId = requestAnimationFrame(() => {
-    if (cancelled) return;
-    if (typeof win.requestIdleCallback === 'function') {
-      idleId = win.requestIdleCallback(
-        () => {
-          if (!cancelled) cb();
-        },
-        { timeout: 180 }
-      );
-    } else {
-      timerId = window.setTimeout(() => {
-        if (!cancelled) cb();
-      }, 16);
-    }
+  // Wait one frame so headline/nav paint immediately, then start WebGL without an idle stall
+  const rafId = requestAnimationFrame(() => {
+    if (!cancelled) cb();
   });
-
   return () => {
     cancelled = true;
-    if (rafId) cancelAnimationFrame(rafId);
-    if (timerId) window.clearTimeout(timerId);
-    if (idleId && typeof win.cancelIdleCallback === 'function') {
-      win.cancelIdleCallback(idleId);
-    }
+    cancelAnimationFrame(rafId);
   };
+}
+
+/**
+ * Generates a lightweight 256x128 procedural studio softbox environment map
+ * with warm champagne-gold and cool silver key strips. Avoids the expensive
+ * 6-face RoomEnvironment scene render on startup while preserving realistic
+ * metallic reflections across all PBR materials.
+ */
+export function createStudioEnvMap(): THREE.CanvasTexture {
+  const width = 256;
+  const height = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+
+  const base = ctx.createLinearGradient(0, 0, 0, height);
+  base.addColorStop(0, '#3a342c');
+  base.addColorStop(0.35, '#19191d');
+  base.addColorStop(0.65, '#101013');
+  base.addColorStop(1, '#262119');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+
+  const drawSoftbox = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    inner: string,
+    mid: string
+  ) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+    g.addColorStop(0, inner);
+    g.addColorStop(0.45, mid);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Overhead warm white studio softbox
+  drawSoftbox(width * 0.5, height * 0.16, 72, 22, 'rgba(255,244,226,0.95)', 'rgba(215,190,145,0.45)');
+  // Right key champagne-gold strip light
+  drawSoftbox(width * 0.78, height * 0.42, 34, 40, 'rgba(235,204,150,0.9)', 'rgba(197,164,109,0.35)');
+  // Left cool silver rim strip for metallic contrast
+  drawSoftbox(width * 0.2, height * 0.46, 28, 38, 'rgba(210,224,242,0.85)', 'rgba(140,162,190,0.28)');
+  // Subtle rear kicker highlight
+  drawSoftbox(width * 0.5, height * 0.72, 60, 14, 'rgba(197,164,109,0.55)', 'rgba(197,164,109,0.12)');
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 let cachedWebGlAvailable: boolean | null = null;
@@ -160,20 +195,18 @@ export function createBrushedMetalMaps(maxAnisotropy: number): {
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
-  const size = 256;
+  const size = 128;
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = size;
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
-  bCtx.fillStyle = '#808080';
-  bCtx.fillRect(0, 0, size, size);
+  const bImg = bCtx.createImageData(size, size);
 
   const roughCanvas = document.createElement('canvas');
   roughCanvas.width = size;
   roughCanvas.height = size;
   const rCtx = roughCanvas.getContext('2d')!;
-  rCtx.fillStyle = '#4a4a4a';
-  rCtx.fillRect(0, 0, size, size);
+  const rImg = rCtx.createImageData(size, size);
 
   let seed = 1337;
   const rand = () => {
@@ -183,13 +216,23 @@ export function createBrushedMetalMaps(maxAnisotropy: number): {
 
   for (let y = 0; y < size; y++) {
     const v = 110 + Math.floor(rand() * 38);
-    bCtx.fillStyle = `rgb(${v},${v},${v})`;
-    bCtx.fillRect(0, y, size, 1);
-
     const rv = 48 + Math.floor(rand() * 54);
-    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rCtx.fillRect(0, y, size, 1);
+    const rowOffset = y * size * 4;
+    for (let x = 0; x < size; x++) {
+      const i = rowOffset + x * 4;
+      bImg.data[i] = v;
+      bImg.data[i + 1] = v;
+      bImg.data[i + 2] = v;
+      bImg.data[i + 3] = 255;
+
+      rImg.data[i] = rv;
+      rImg.data[i + 1] = rv;
+      rImg.data[i + 2] = rv;
+      rImg.data[i + 3] = 255;
+    }
   }
+  bCtx.putImageData(bImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;

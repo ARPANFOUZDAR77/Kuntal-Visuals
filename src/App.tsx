@@ -65,6 +65,16 @@ export default function App() {
     };
   }, []);
 
+  // Quietly prefetch below-the-fold EditingSuiteScene JS chunk once Hero has launched
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      import('./components/three/EditingSuiteScene').catch(() => {
+        // Prefetch is optional; ViewportGate will retry on scroll.
+      });
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, []);
+
   // Compositor-only top scroll progress hairline + bottom-of-page scroll-spy fallback
   useEffect(() => {
     let rafId: number | null = null;
@@ -365,7 +375,7 @@ export default function App() {
             {/* Interactive 3D Composite Color Grading & Editing Console (lazy-mounted on scroll) */}
             <div className="reveal-up">
               <ViewportGate
-                rootMargin="360px 0px"
+                rootMargin="900px 0px"
                 fallback={
                   <div className="w-full h-[460px] md:h-[580px] rounded-2xl border border-white/10 bg-[#0A0A0C] flex items-center justify-center text-xs tracking-[0.18em] uppercase text-[#A3A3A8]">
                     Interactive 3D Editing Suite
