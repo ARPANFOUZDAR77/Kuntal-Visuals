@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #050505;
+  --color-charcoal: #101010;
+  --color-graphite: #1b1b1b;
+  --color-ivory: #f5f5f5;
+  --color-champagne: #c5a46d;
+  --color-champagne-soft: #d7be91;
+  --color-silver: #a3a3a8;
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #050505;
+    color: #f5f5f5;
+    font-family: var(--font-sans);
+    scroll-padding-top: 88px;
+    overflow-x: clip;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #050505;
+    color: #f5f5f5;
+    overflow-x: clip;
+    letter-spacing: 0.01em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: #c5a46d;
+    color: #050505;
+  }
+
+  :focus-visible {
+    outline: 2px solid #c5a46d;
+    outline-offset: 2px;
+  }
+
+  /* Subtle bespoke dark scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #050505;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #242428;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #c5a46d;
+  }
+}
+
+.font-display-serif {
+  font-family: var(--font-display);
+}
+
+.font-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.hairline-gold {
+  background: linear-gradient(
+    90deg,
+    rgba(197, 164, 109, 0) 0%,
+    rgba(197, 164, 109, 0.55) 50%,
+    rgba(197, 164, 109, 0) 100%
+  );
+}
+
+.card-3d-stage {
+  perspective: 1200px;
+}
+
+.card-3d-surface {
+  transform-style: preserve-3d;
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+/* Smooth fade-out curtain transition */
+.kv-curtain {
+  transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Hide scrollbars cleanly on horizontal category tabs */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .card-3d-surface {
+    transform: none !important;
+    transition: border-color 180ms ease;
+  }
+  .marquee-track {
+    animation: none !important;
+  }
+  .kv-curtain {
+    transition: none;
+  }
+}
+
+@keyframes kv-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: kv-marquee 42s linear infinite;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes kv-curtain-line {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.35;
+  }
+  75% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.7;
+  }
+}
+
+.curtain-line-anim {
+  transform-origin: center;
+  animation: kv-curtain-line 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Custom sleek range slider for the 3D dock */
+input[type="range"].kv-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 2px;
+  background: rgba(245, 245, 245, 0.24);
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type="range"].kv-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #c5a46d;
+  border: 2px solid #050505;
+  cursor: pointer;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+
+input[type="range"].kv-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: #d7be91;
+}
+
+input[type="range"].kv-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #c5a46d;
+  border: 2px solid #050505;
+  cursor: pointer;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kuntal Visuals",
+  "description": "Immersive 3D creative studio portfolio for Kuntal Visuals — cinematic photo editing, video editing, reels, and event films.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
