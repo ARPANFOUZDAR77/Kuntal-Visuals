@@ -45,7 +45,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       let renderer: THREE.WebGLRenderer;
       try {
         renderer = new THREE.WebGLRenderer({
-          antialias: useHeavyFx,
+          antialias: !isSoftwareGl,
           powerPreference: isLowEnd ? 'low-power' : 'default',
           alpha: false,
         });
@@ -56,9 +56,13 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
 
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.18;
+      renderer.toneMappingExposure = 1.24;
       renderer.setPixelRatio(
-        isLowEnd ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+        isSoftwareGl
+          ? 1
+          : isLowEnd
+            ? Math.min(window.devicePixelRatio || 1, 1.35)
+            : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2)
       );
       renderer.shadowMap.enabled = useHeavyFx;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -125,7 +129,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
         scene.add(sideFill);
       }
 
-      const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+      const maxAniso = isLowEnd ? 2 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
       const metalMaps = createBrushedMetalMaps(maxAniso);
       const dialTex = createColorWheelDialTexture(maxAniso);
       const shadowTex = createRadialContactShadowTexture();
@@ -134,24 +138,29 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
         ? new THREE.MeshPhysicalMaterial({
             color: 0xc5a46d,
             metalness: 0.96,
-            roughness: 0.2,
+            roughness: 0.18,
             anisotropy: 0.85,
+            envMapIntensity: 1.4,
             bumpMap: metalMaps.bumpMap,
             bumpScale: 0.008,
             roughnessMap: metalMaps.roughnessMap,
           })
         : new THREE.MeshStandardMaterial({
             color: 0xc5a46d,
-            metalness: 0.92,
-            roughness: 0.24,
+            metalness: 0.94,
+            roughness: 0.2,
+            envMapIntensity: 1.35,
+            bumpMap: metalMaps.bumpMap,
+            bumpScale: 0.007,
             roughnessMap: metalMaps.roughnessMap,
           });
 
       const titaniumMat = new THREE.MeshStandardMaterial({
         color: 0x222328,
         metalness: 0.9,
-        roughness: 0.38,
-        bumpMap: isLowEnd ? null : metalMaps.bumpMap,
+        roughness: 0.36,
+        envMapIntensity: 1.25,
+        bumpMap: metalMaps.bumpMap,
         bumpScale: 0.006,
       });
 
@@ -164,24 +173,27 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       const dialMat = new THREE.MeshStandardMaterial({
         map: dialTex,
         metalness: 0.72,
-        roughness: 0.34,
+        roughness: 0.32,
+        envMapIntensity: 1.15,
       });
 
       const silverEdgeMat = new THREE.MeshStandardMaterial({
         color: 0xd5d8de,
         metalness: 0.95,
-        roughness: 0.2,
+        roughness: 0.18,
+        envMapIntensity: 1.35,
       });
 
       const glassPlateMat = new THREE.MeshPhysicalMaterial({
         color: 0xf4eee4,
-        metalness: 0.16,
-        roughness: 0.06,
+        metalness: 0.18,
+        roughness: 0.05,
         transparent: true,
-        opacity: 0.22,
-        ior: 1.54,
-        clearcoat: isLowEnd ? 0.6 : 1.0,
-        clearcoatRoughness: 0.05,
+        opacity: 0.24,
+        ior: 1.56,
+        envMapIntensity: 1.55,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
         depthWrite: false,
       });
 
@@ -217,14 +229,14 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     sculptureRoot.add(outerHaloGroup);
 
     const outerHaloGeo = registerGeo(
-      new THREE.TorusGeometry(2.14, 0.048, isLowEnd ? 12 : 24, isLowEnd ? 56 : 108)
+      new THREE.TorusGeometry(2.14, 0.048, isLowEnd ? 16 : 24, isLowEnd ? 72 : 108)
     );
     const outerHalo = new THREE.Mesh(outerHaloGeo, goldMat);
     outerHalo.castShadow = useHeavyFx;
     outerHaloGroup.add(outerHalo);
 
     const innerHaloWireGeo = registerGeo(
-      new THREE.TorusGeometry(2.26, 0.014, isLowEnd ? 8 : 12, isLowEnd ? 48 : 108)
+      new THREE.TorusGeometry(2.26, 0.014, isLowEnd ? 10 : 12, isLowEnd ? 64 : 108)
     );
     const innerHaloWire = new THREE.Mesh(innerHaloWireGeo, silverEdgeMat);
     outerHaloGroup.add(innerHaloWire);
@@ -257,7 +269,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
 
     // 2. Calibrated Tonal Grading Ring (Shadow / Mid / High / Lift / Gamma / Gain)
     const dialGeo = registerGeo(
-      new THREE.CylinderGeometry(1.82, 1.82, 0.24, isLowEnd ? 40 : 80, 1, true)
+      new THREE.CylinderGeometry(1.82, 1.82, 0.24, isLowEnd ? 56 : 80, 1, true)
     );
     dialGeo.rotateX(Math.PI / 2);
     const dialRing = new THREE.Mesh(dialGeo, dialMat);
@@ -265,7 +277,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     sculptureRoot.add(dialRing);
 
     const bezelRingGeo = registerGeo(
-      new THREE.TorusGeometry(1.82, 0.026, isLowEnd ? 8 : 16, isLowEnd ? 40 : 80)
+      new THREE.TorusGeometry(1.82, 0.026, isLowEnd ? 12 : 16, isLowEnd ? 56 : 80)
     );
     const bezelFront = new THREE.Mesh(bezelRingGeo, titaniumMat);
     bezelFront.position.z = 0.12;
@@ -512,7 +524,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
     scene.add(shadowPlane);
 
     // Instanced subtle atmospheric dust motes
-    const particleCount = isLowEnd ? 28 : isMobile ? 42 : 110;
+    const particleCount = isLowEnd ? 52 : isMobile ? 64 : 120;
     const moteGeo = registerGeo(new THREE.IcosahedronGeometry(0.02, 0));
     const moteMat = new THREE.MeshStandardMaterial({
       color: 0xf5f5f5,
@@ -699,7 +711,7 @@ export function HeroScene({ className = '' }: HeroSceneProps) {
       frameId = 0;
       if (!isVisible || document.hidden) return;
       const now = performance.now();
-      if (isLowEnd && !isSoftwareGl && now - lastLowEndRender < 32) {
+      if (isLowEnd && !isSoftwareGl && now - lastLowEndRender < 22) {
         frameId = requestAnimationFrame(tick);
         return;
       }

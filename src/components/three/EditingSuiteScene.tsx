@@ -106,7 +106,7 @@ export function EditingSuiteScene() {
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: useHeavyFx,
+        antialias: !isSoftwareGl,
         powerPreference: isLowEnd ? 'low-power' : 'default',
       });
     } catch {
@@ -116,9 +116,13 @@ export function EditingSuiteScene() {
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.24;
     renderer.setPixelRatio(
-      isLowEnd ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+      isSoftwareGl
+        ? 1
+        : isLowEnd
+          ? Math.min(window.devicePixelRatio || 1, 1.35)
+          : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2)
     );
     renderer.shadowMap.enabled = useHeavyFx;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -181,7 +185,7 @@ export function EditingSuiteScene() {
       scene.add(topFill);
     }
 
-    const maxAniso = isLowEnd ? 1 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    const maxAniso = isLowEnd ? 2 : Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
     const metalMaps = createBrushedMetalMaps(maxAniso);
     const knurlTex = createKnurledRingMap(maxAniso);
     const monitorTex = createEditingMonitorTexture(maxAniso);
@@ -219,16 +223,20 @@ export function EditingSuiteScene() {
       ? new THREE.MeshPhysicalMaterial({
           color: 0xc5a46d,
           metalness: 0.96,
-          roughness: 0.2,
+          roughness: 0.18,
           anisotropy: 0.85,
+          envMapIntensity: 1.4,
           bumpMap: metalMaps.bumpMap,
           bumpScale: 0.006,
           roughnessMap: metalMaps.roughnessMap,
         })
       : new THREE.MeshStandardMaterial({
           color: 0xc5a46d,
-          metalness: 0.92,
-          roughness: 0.24,
+          metalness: 0.94,
+          roughness: 0.2,
+          envMapIntensity: 1.35,
+          bumpMap: metalMaps.bumpMap,
+          bumpScale: 0.006,
           roughnessMap: metalMaps.roughnessMap,
         });
 
@@ -281,12 +289,14 @@ export function EditingSuiteScene() {
 
     const glassSliceMat = new THREE.MeshPhysicalMaterial({
       color: 0xf4eee4,
-      metalness: 0.14,
-      roughness: 0.07,
+      metalness: 0.18,
+      roughness: 0.05,
       transparent: true,
-      opacity: 0.22,
-      ior: 1.54,
-      clearcoat: isLowEnd ? 0.6 : 1.0,
+      opacity: 0.24,
+      ior: 1.56,
+      envMapIntensity: 1.55,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
       depthWrite: false,
     });
 

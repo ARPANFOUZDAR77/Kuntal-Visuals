@@ -59,18 +59,19 @@ export function scheduleSceneInit(cb: () => void): () => void {
  * metallic reflections across all PBR materials.
  */
 export function createStudioEnvMap(): THREE.CanvasTexture {
-  const width = 256;
-  const height = 128;
+  const width = 512;
+  const height = 256;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
 
   const base = ctx.createLinearGradient(0, 0, 0, height);
-  base.addColorStop(0, '#3a342c');
-  base.addColorStop(0.35, '#19191d');
-  base.addColorStop(0.65, '#101013');
-  base.addColorStop(1, '#262119');
+  base.addColorStop(0, '#463e34');
+  base.addColorStop(0.28, '#1e1e23');
+  base.addColorStop(0.54, '#111115');
+  base.addColorStop(0.76, '#1a1714');
+  base.addColorStop(1, '#31291f');
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, width, height);
 
@@ -85,9 +86,9 @@ export function createStudioEnvMap(): THREE.CanvasTexture {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(rx, ry);
-    const g = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1);
+    const g = ctx.createRadialGradient(0, 0, 0.04, 0, 0, 1);
     g.addColorStop(0, inner);
-    g.addColorStop(0.45, mid);
+    g.addColorStop(0.42, mid);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -96,14 +97,17 @@ export function createStudioEnvMap(): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  // Overhead warm white studio softbox
-  drawSoftbox(width * 0.5, height * 0.16, 72, 22, 'rgba(255,244,226,0.95)', 'rgba(215,190,145,0.45)');
+  // Overhead warm white studio softbox for crisp bevel highlights
+  drawSoftbox(width * 0.5, height * 0.14, 150, 40, 'rgba(255,248,236,1)', 'rgba(222,198,156,0.52)');
   // Right key champagne-gold strip light
-  drawSoftbox(width * 0.78, height * 0.42, 34, 40, 'rgba(235,204,150,0.9)', 'rgba(197,164,109,0.35)');
-  // Left cool silver rim strip for metallic contrast
-  drawSoftbox(width * 0.2, height * 0.46, 28, 38, 'rgba(210,224,242,0.85)', 'rgba(140,162,190,0.28)');
-  // Subtle rear kicker highlight
-  drawSoftbox(width * 0.5, height * 0.72, 60, 14, 'rgba(197,164,109,0.55)', 'rgba(197,164,109,0.12)');
+  drawSoftbox(width * 0.78, height * 0.4, 62, 82, 'rgba(244,216,164,0.96)', 'rgba(197,164,109,0.42)');
+  // Left cool silver rim strip for strong editorial contrast
+  drawSoftbox(width * 0.2, height * 0.44, 54, 78, 'rgba(224,236,252,0.92)', 'rgba(146,170,202,0.34)');
+  // Thin crisp overhead hairline strip for glass sheen
+  ctx.fillStyle = 'rgba(255,245,228,0.65)';
+  ctx.fillRect(width * 0.28, height * 0.26, width * 0.44, 6);
+  // Subtle warm floor bounce kicker
+  drawSoftbox(width * 0.5, height * 0.78, 130, 26, 'rgba(197,164,109,0.6)', 'rgba(197,164,109,0.16)');
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -195,7 +199,7 @@ export function createBrushedMetalMaps(maxAnisotropy: number): {
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
-  const size = 128;
+  const size = 256;
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = size;
   bumpCanvas.height = size;
