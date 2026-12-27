@@ -39,16 +39,19 @@ export default function App() {
   const studio = DEFAULT_STUDIO_DATA;
   const [activeSection, setActiveSection] = useState('home');
   const [lightboxProject, setLightboxProject] = useState<PortfolioProject | null>(null);
-  const [preselectedService, setPreselectedService] = useState<PortfolioCategory | ''>('');
+  const [preselectedService, setPreselectedService] = useState<{
+    category: PortfolioCategory;
+    nonce: number;
+  } | null>(null);
   const [introPhase, setIntroPhase] = useState<'shown' | 'fading' | 'done'>(() =>
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ? 'done'
       : 'shown'
   );
-  const [scrollRatio, setScrollRatio] = useState(0);
 
   const pageRef = useRef<HTMLDivElement>(null);
+  const scrollBarRef = useRef<HTMLDivElement>(null);
 
   // Brief non-blocking editorial curtain reveal with smooth fade-out
   useEffect(() => {
@@ -61,18 +64,33 @@ export default function App() {
     };
   }, []);
 
-  // Subtle top scroll progress hairline
+  // Compositor-only top scroll progress hairline + bottom-of-page scroll-spy fallback
   useEffect(() => {
-    const onScroll = () => {
+    let rafId: number | null = null;
+    const update = () => {
+      rafId = null;
       const max = Math.max(
         document.documentElement.scrollHeight - window.innerHeight,
         1
       );
-      setScrollRatio(Math.min(Math.max(window.scrollY / max, 0), 1));
+      const ratio = Math.min(Math.max(window.scrollY / max, 0), 1);
+      if (scrollBarRef.current) {
+        scrollBarRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (ratio >= 0.97) {
+        setActiveSection((prev) => (prev === 'contact' ? prev : 'contact'));
+      }
     };
-    onScroll();
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(update);
+    };
+    update();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   // Scroll-spy for active navigation underline
@@ -113,6 +131,7 @@ export default function App() {
             opacity: 1,
             duration: 0.72,
             ease: 'power3.out',
+            clearProps: 'transform',
             scrollTrigger: {
               trigger: el,
               start: 'top 88%',
@@ -143,12 +162,18 @@ export default function App() {
   };
 
   const handleServiceEnquire = (service: StudioService) => {
-    setPreselectedService(service.category);
+    setPreselectedService((prev) => ({
+      category: service.category,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
     handleNavigate('contact');
   };
 
   const handleCategoryEnquire = (category: PortfolioCategory) => {
-    setPreselectedService(category);
+    setPreselectedService((prev) => ({
+      category,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
     handleNavigate('contact');
   };
 
@@ -175,10 +200,11 @@ export default function App() {
 
   return (
     <div ref={pageRef} className="min-h-screen bg-[#050505] text-[#F5F5F5] relative">
-      {/* Subtle champagne scroll progress hairline (compositor-only transform) */}
+      {/* Subtle champagne scroll progress hairline (compositor-only transform via ref) */}
       <div
+        ref={scrollBarRef}
         className="pointer-events-none fixed top-0 inset-x-0 h-[1.5px] z-50 origin-left bg-[#C5A46D]"
-        style={{ transform: `scaleX(${scrollRatio.toFixed(4)})` }}
+        style={{ transform: 'scaleX(0)' }}
         aria-hidden="true"
       />
 

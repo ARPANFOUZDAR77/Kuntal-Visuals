@@ -41,15 +41,29 @@ export function isWebGlAvailable(): boolean {
   }
 }
 
+export interface AfterDrawHandle {
+  timerId: number | null;
+}
+
+export function clearAfterDraw(handle: AfterDrawHandle): void {
+  if (handle.timerId !== null) {
+    window.clearTimeout(handle.timerId);
+    handle.timerId = null;
+  }
+}
+
 export function scheduleAfterDraw(
   renderer: THREE.WebGLRenderer,
   cb: () => void,
-  registerTimer: (id: number) => void
+  handle: AfterDrawHandle
 ): void {
+  clearAfterDraw(handle);
   const gl = renderer.getContext() as WebGL2RenderingContext;
   if (!gl || typeof gl.fenceSync !== 'function') {
-    const id = window.setTimeout(cb, 80);
-    registerTimer(id);
+    handle.timerId = window.setTimeout(() => {
+      handle.timerId = null;
+      cb();
+    }, 80);
     return;
   }
   const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -57,13 +71,16 @@ export function scheduleAfterDraw(
   const poll = () => {
     const state = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.ALREADY_SIGNALED;
     if (state === gl.UNSIGNALED) {
-      registerTimer(window.setTimeout(poll, 5));
+      handle.timerId = window.setTimeout(poll, 5);
     } else {
       if (sync) gl.deleteSync(sync);
-      registerTimer(window.setTimeout(cb, 80));
+      handle.timerId = window.setTimeout(() => {
+        handle.timerId = null;
+        cb();
+      }, 80);
     }
   };
-  registerTimer(window.setTimeout(poll, 5));
+  handle.timerId = window.setTimeout(poll, 5);
 }
 
 export function createBrushedMetalMaps(maxAnisotropy: number): {

@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useRef, type MouseEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { StudioService } from '../types/studio';
 
@@ -100,7 +100,16 @@ function ServiceSculptureIcon({ iconKey }: { iconKey: StudioService['iconKey'] }
 }
 
 export function ServiceCard3D({ service, index, onEnquire }: ServiceCard3DProps) {
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const sheenRef = useRef<HTMLSpanElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const latestRef = useRef({ rx: 0, ry: 0, gx: 50, gy: 50 });
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handleMouseMove = (e: MouseEvent<HTMLDivElement>) => {
     if (window.matchMedia('(hover: none), (prefers-reduced-motion: reduce)').matches) {
@@ -109,37 +118,55 @@ export function ServiceCard3D({ service, index, onEnquire }: ServiceCard3DProps)
     const rect = e.currentTarget.getBoundingClientRect();
     const px = (e.clientX - rect.left) / Math.max(rect.width, 1);
     const py = (e.clientY - rect.top) / Math.max(rect.height, 1);
-    setTilt({
+    latestRef.current = {
       rx: (0.5 - py) * 9,
       ry: (px - 0.5) * 9,
       gx: px * 100,
       gy: py * 100,
-      active: true,
+    };
+
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const { rx, ry, gx, gy } = latestRef.current;
+      if (surfaceRef.current) {
+        surfaceRef.current.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+        surfaceRef.current.style.borderColor = 'rgba(197,164,109,0.6)';
+        surfaceRef.current.style.boxShadow = '0 20px 50px rgba(0,0,0,0.6)';
+      }
+      if (sheenRef.current) {
+        sheenRef.current.style.opacity = '1';
+        sheenRef.current.style.background = `radial-gradient(380px circle at ${gx.toFixed(1)}% ${gy.toFixed(1)}%, rgba(197,164,109,0.12), transparent 55%)`;
+      }
     });
+  };
+
+  const handleMouseLeave = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (surfaceRef.current) {
+      surfaceRef.current.style.transform = 'rotateX(0deg) rotateY(0deg)';
+      surfaceRef.current.style.borderColor = '';
+      surfaceRef.current.style.boxShadow = '';
+    }
+    if (sheenRef.current) {
+      sheenRef.current.style.opacity = '0';
+    }
   };
 
   return (
     <div className="card-3d-stage h-full">
       <div
+        ref={surfaceRef}
         onMouseMove={handleMouseMove}
-        onMouseLeave={() => setTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false })}
-        className={`card-3d-surface relative h-full flex flex-col justify-between p-7 sm:p-8 rounded-xl bg-[#101010] border overflow-hidden ${
-          tilt.active
-            ? 'border-[#C5A46D]/60 shadow-[0_20px_50px_rgba(0,0,0,0.6)]'
-            : 'border-white/10 hover:border-[#C5A46D]/40'
-        }`}
-        style={{
-          transform: tilt.active
-            ? `rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg)`
-            : 'rotateX(0deg) rotateY(0deg)',
-        }}
+        onMouseLeave={handleMouseLeave}
+        className="card-3d-surface relative h-full flex flex-col justify-between p-7 sm:p-8 rounded-xl bg-[#101010] border border-white/10 hover:border-[#C5A46D]/40 overflow-hidden"
       >
         <span
+          ref={sheenRef}
           className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200"
-          style={{
-            opacity: tilt.active ? 1 : 0,
-            background: `radial-gradient(380px circle at ${tilt.gx}% ${tilt.gy}%, rgba(197,164,109,0.12), transparent 55%)`,
-          }}
           aria-hidden="true"
         />
 

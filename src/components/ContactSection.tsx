@@ -19,7 +19,7 @@ import type { PortfolioCategory, StudioService, StudioSettings } from '../types/
 interface ContactSectionProps {
   services: StudioService[];
   settings: StudioSettings;
-  preselectedService: PortfolioCategory | '';
+  preselectedService: { category: PortfolioCategory; nonce: number } | null;
 }
 
 interface FormState {
@@ -53,10 +53,12 @@ export function ContactSection({
 
   useEffect(() => {
     if (!preselectedService) return;
-    const match = services.find((s) => s.category === preselectedService);
+    const match = services.find((s) => s.category === preselectedService.category);
+    setSubmitted(null);
+    setErrors((prev) => ({ ...prev, service: undefined }));
     setForm((prev) => ({
       ...prev,
-      service: match?.title ?? preselectedService,
+      service: match?.title ?? preselectedService.category,
     }));
   }, [preselectedService, services]);
 

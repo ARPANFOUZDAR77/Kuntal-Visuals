@@ -1,4 +1,5 @@
 import type { StudioData } from '../types/studio';
+import { resolveContactPhone } from '../lib/storage';
 
 export const INITIAL_PORTFOLIO_IMAGE =
   'https://i.ibb.co/B2665MHV/IMG-20261227-WA0064.jpg';
@@ -65,7 +66,7 @@ export const DEFAULT_STUDIO_DATA: StudioData = {
     brandName: 'KUNTAL VISUALS',
     tagline: 'Your Vision, Our Creativity.',
     instagramUrl: OFFICIAL_INSTAGRAM_URL,
-    whatsappNumber: '+91 81014 13959',
+    whatsappNumber: resolveContactPhone(),
     contactEmail: '',
     location: 'Available Worldwide',
     instagramHighlights: [],

@@ -11,7 +11,9 @@ import {
   createRadialContactShadowTexture,
   detectSoftwareWebGl,
   isWebGlAvailable,
+  clearAfterDraw,
   scheduleAfterDraw,
+  type AfterDrawHandle,
 } from '../../lib/threeUtils';
 
 type SuitePresetKey = 'threeQuarter' | 'monitor' | 'deck';
@@ -171,9 +173,10 @@ export function EditingSuiteScene() {
     rim.position.set(-5.5, 3.6, -4.5);
     scene.add(rim);
 
+    let topPanel: THREE.RectAreaLight | null = null;
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topPanel = new THREE.RectAreaLight(0xfff4e2, 3.8, 7.2, 1.8);
+      topPanel = new THREE.RectAreaLight(0xfff4e2, 3.8, 7.2, 1.8);
       topPanel.position.set(0, 5.4, 1.6);
       topPanel.lookAt(0, 1.2, 0);
       scene.add(topPanel);
@@ -700,11 +703,9 @@ export function EditingSuiteScene() {
     let renderBusy = false;
     let renderDirty = false;
     let frameId = 0;
-    let timerIds: number[] = [];
+    const afterDrawHandle: AfterDrawHandle = { timerId: null };
     let lastTime = performance.now();
     let isDisposed = false;
-
-    const registerTimer = (id: number) => timerIds.push(id);
 
     const requestRender = () => {
       if (isDisposed) return;
@@ -782,7 +783,7 @@ export function EditingSuiteScene() {
         };
 
         if (isSoftwareGl) {
-          scheduleAfterDraw(renderer, done, registerTimer);
+          scheduleAfterDraw(renderer, done, afterDrawHandle);
         } else {
           done();
         }
@@ -823,8 +824,7 @@ export function EditingSuiteScene() {
       isDisposed = true;
       requestRenderRef.current = null;
       if (frameId) cancelAnimationFrame(frameId);
-      timerIds.forEach((id) => window.clearTimeout(id));
-      timerIds = [];
+      clearAfterDraw(afterDrawHandle);
       controls.removeEventListener('start', handleControlStart);
       controls.removeEventListener('change', handleControlChange);
       controls.dispose();
@@ -854,6 +854,10 @@ export function EditingSuiteScene() {
       knurlTex.dispose();
       monitorTex.dispose();
       shadowTex.dispose();
+      if (topPanel) {
+        scene.remove(topPanel);
+        topPanel.dispose();
+      }
       envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

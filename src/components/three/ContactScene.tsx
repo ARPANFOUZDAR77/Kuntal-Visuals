@@ -4,7 +4,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   detectSoftwareWebGl,
   isWebGlAvailable,
+  clearAfterDraw,
   scheduleAfterDraw,
+  type AfterDrawHandle,
 } from '../../lib/threeUtils';
 
 export function ContactScene() {
@@ -139,16 +141,20 @@ export function ContactScene() {
     let isVisible = false;
     let isDisposed = false;
     let frameId = 0;
-    let timerIds: number[] = [];
+    const afterDrawHandle: AfterDrawHandle = { timerId: null };
     let lastTime = performance.now();
     let elapsed = 0;
-
-    const registerTimer = (id: number) => timerIds.push(id);
 
     const observer = new IntersectionObserver(
       (entries) => {
         isVisible = entries[0]?.isIntersecting ?? false;
-        if (isVisible && !reducedMotion && !isDisposed && !frameId) {
+        if (
+          isVisible &&
+          !reducedMotion &&
+          !isDisposed &&
+          !frameId &&
+          afterDrawHandle.timerId === null
+        ) {
           lastTime = performance.now();
           tick();
         }
@@ -183,7 +189,7 @@ export function ContactScene() {
       lastTime = now;
       renderFrame(dt);
       if (isSoftwareGl) {
-        scheduleAfterDraw(renderer, tick, registerTimer);
+        scheduleAfterDraw(renderer, tick, afterDrawHandle);
       } else {
         frameId = requestAnimationFrame(tick);
       }
@@ -208,7 +214,14 @@ export function ContactScene() {
     };
 
     const handleVisibility = () => {
-      if (!document.hidden && isVisible && !reducedMotion && !isDisposed && !frameId) {
+      if (
+        !document.hidden &&
+        isVisible &&
+        !reducedMotion &&
+        !isDisposed &&
+        !frameId &&
+        afterDrawHandle.timerId === null
+      ) {
         lastTime = performance.now();
         tick();
       }
@@ -218,6 +231,7 @@ export function ContactScene() {
       e.preventDefault();
       if (frameId) cancelAnimationFrame(frameId);
       frameId = 0;
+      clearAfterDraw(afterDrawHandle);
     };
 
     window.addEventListener('resize', handleResize);
@@ -227,8 +241,7 @@ export function ContactScene() {
     return () => {
       isDisposed = true;
       if (frameId) cancelAnimationFrame(frameId);
-      timerIds.forEach((id) => window.clearTimeout(id));
-      timerIds = [];
+      clearAfterDraw(afterDrawHandle);
       observer.disconnect();
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('visibilitychange', handleVisibility);
